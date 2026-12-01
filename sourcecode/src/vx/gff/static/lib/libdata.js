@@ -954,6 +954,89 @@ function GraphFromFeatures() {
         "</div>";
     };
 
+    this._pdmDragResizeBound = false;
+    this._pdmPositioned = false;
+
+    this._initPointModalDragResize = function () {
+        var dlg = gelem("pdmDialog");
+        var hdr = gelem("pdmDragHeader");
+        var grip = gelem("pdmResizeHandle");
+        if (!dlg) return;
+
+        // Place initial floating window over the left panel so the right projection points stay visible
+        if (!self._pdmPositioned) {
+            var vw = window.innerWidth || 1280;
+            var vh = window.innerHeight || 800;
+            var initW = Math.min(680, Math.max(420, Math.floor(vw * 0.45)));
+            var initH = Math.min(500, Math.max(320, Math.floor(vh * 0.62)));
+            dlg.style.width = initW + "px";
+            dlg.style.height = initH + "px";
+            dlg.style.left = "64px";
+            dlg.style.top = "64px";
+            self._pdmPositioned = true;
+        }
+
+        if (self._pdmDragResizeBound) return;
+        self._pdmDragResizeBound = true;
+
+        if (hdr) {
+            hdr.addEventListener("mousedown", function (e) {
+                if (e.button !== 0) return;
+                if (e.target && e.target.closest && e.target.closest("button, a, input")) return;
+                e.preventDefault();
+                var rect = dlg.getBoundingClientRect();
+                var startX = e.clientX;
+                var startY = e.clientY;
+                var origL = rect.left;
+                var origT = rect.top;
+
+                function onMove(ev) {
+                    var vw = window.innerWidth || 1280;
+                    var vh = window.innerHeight || 800;
+                    var curW = dlg.offsetWidth || rect.width;
+                    var nextL = Math.max(-curW + 120, Math.min(vw - 120, origL + (ev.clientX - startX)));
+                    var nextT = Math.max(0, Math.min(vh - 48, origT + (ev.clientY - startY)));
+                    dlg.style.left = Math.round(nextL) + "px";
+                    dlg.style.top = Math.round(nextT) + "px";
+                }
+                function onUp() {
+                    document.removeEventListener("mousemove", onMove);
+                    document.removeEventListener("mouseup", onUp);
+                }
+                document.addEventListener("mousemove", onMove);
+                document.addEventListener("mouseup", onUp);
+            });
+        }
+
+        if (grip) {
+            grip.addEventListener("mousedown", function (e) {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+                var rect = dlg.getBoundingClientRect();
+                var startX = e.clientX;
+                var startY = e.clientY;
+                var origW = rect.width;
+                var origH = rect.height;
+
+                function onResize(ev) {
+                    var vw = window.innerWidth || 1280;
+                    var vh = window.innerHeight || 800;
+                    var nextW = Math.max(380, Math.min(vw - rect.left - 8, origW + (ev.clientX - startX)));
+                    var nextH = Math.max(260, Math.min(vh - rect.top - 8, origH + (ev.clientY - startY)));
+                    dlg.style.width = Math.round(nextW) + "px";
+                    dlg.style.height = Math.round(nextH) + "px";
+                }
+                function onUp() {
+                    document.removeEventListener("mousemove", onResize);
+                    document.removeEventListener("mouseup", onUp);
+                }
+                document.addEventListener("mousemove", onResize);
+                document.addEventListener("mouseup", onUp);
+            });
+        }
+    };
+
     this.openPointDataModal = function (pointId) {
         self.activePointId = pointId;
         if (self.layoutinstance && self.layoutinstance.focusPoint) {
@@ -1103,6 +1186,7 @@ function GraphFromFeatures() {
         }
 
         sidebar.innerHTML = sideHtml;
+        self._initPointModalDragResize();
         modal.classList.add("open");
 
         if (pf && pf.isAudio && pf.url) {
@@ -1992,6 +2076,21 @@ function GraphFromFeatures() {
             self.layoutinstance.clearGhostTrails();
         }
         self.onFeatureSelectionChanged();
+    };
+
+    this.colorByFidelity = false;
+
+    this.toggleProjectionColorByFidelity = function () {
+        self.colorByFidelity = !self.colorByFidelity;
+        var btn = gelem("btnColorByFidelity");
+        if (btn) {
+            btn.classList.toggle("btn-primary", !!self.colorByFidelity);
+            btn.classList.toggle("btn-light", !self.colorByFidelity);
+        }
+        if (self.layoutinstance && self.layoutinstance.setColorByFidelity) {
+            self.layoutinstance.setColorByFidelity(self.colorByFidelity);
+        }
+        return self.colorByFidelity;
     };
 
     this.toggleProjectionFidelityHalo = function () {

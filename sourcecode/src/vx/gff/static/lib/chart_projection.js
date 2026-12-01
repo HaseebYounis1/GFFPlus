@@ -99,7 +99,46 @@ function plotProjection(projectioncolorf, idview, selfgff, argms) {
     this.selected = [];
     this.selectedB = [];
     this.showFidelityHalo = !!selfgff.showFidelityHalo;
+    this.colorByFidelity = !!selfgff.colorByFidelity;
     this.transform = d3.zoomIdentity;
+
+    function fidelityColor(fidVal) {
+        var f = Math.max(0.0, Math.min(1.0, isFinite(fidVal) ? fidVal : 1.0));
+        if (typeof d3.interpolateRdYlGn === "function") {
+            return d3.interpolateRdYlGn(f);
+        }
+        return d3.interpolateRgbBasis(["#dc2626", "#f59e0b", "#10b981"])(f);
+    }
+
+    function pointFillColor(d) {
+        if (self.colorByFidelity) {
+            var fid = d.fidelity !== undefined ? parseFloat(d.fidelity) : 1.0;
+            return fidelityColor(fid);
+        }
+        return targetColor(d.t);
+    }
+
+    function renderFidelityLegendBar() {
+        var seq2 = d3.select("#seq2");
+        if (seq2.empty()) return;
+        seq2.selectAll("*").remove();
+        if (!self.colorByFidelity) return;
+        var barH = Math.max(180, (height || 400) - 20);
+        seq2.attr("width", 20).attr("height", barH);
+        var nSteps = 60;
+        var stepH = barH / nSteps;
+        for (var k = 0; k < nSteps; ++k) {
+            var frac = 1.0 - (k / (nSteps - 1));
+            seq2.append("rect")
+                .attr("x", 0)
+                .attr("y", k * stepH)
+                .attr("width", 20)
+                .attr("height", stepH + 1)
+                .attr("fill", fidelityColor(frac))
+                .append("title")
+                .text("Fidelity: " + Math.round(frac * 100) + "%");
+        }
+    }
     //this.coords = [],
     //this.line = d3.line();
 
@@ -294,7 +333,7 @@ function plotProjection(projectioncolorf, idview, selfgff, argms) {
         .style('stroke', 'white')
         .style('stroke-width', sizebr)
         .style("fill", function (d) {
-            return targetColor(d.t);
+            return pointFillColor(d);
             })
         .on("mouseover", function (d) {
             var fidText = d.fidelity !== undefined ? (" | Fidelity: " + Math.round(parseFloat(d.fidelity) * 100) + "%") : "";
@@ -463,13 +502,25 @@ function plotProjection(projectioncolorf, idview, selfgff, argms) {
         });
     };
 
+    this.setColorByFidelity = function (forceState) {
+        self.colorByFidelity = forceState !== undefined ? !!forceState : !self.colorByFidelity;
+        self.updatecolors();
+        renderFidelityLegendBar();
+        return self.colorByFidelity;
+    };
+
     this.updatecolors = function () {
         self.nodesc
         .style("fill", function (d) {
-            return targetColor(d.t);
+            return pointFillColor(d);
         });
+        renderFidelityLegendBar();
         self.highlight(idview, self.selected, self.selectedB);
     };
+
+    if (self.colorByFidelity) {
+        renderFidelityLegendBar();
+    }
 
     function formatVisPipelinePrj(pointsList) {
         var lines = [

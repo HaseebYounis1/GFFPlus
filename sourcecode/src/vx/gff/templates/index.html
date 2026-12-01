@@ -1292,6 +1292,7 @@
 
                                                                     <a href="#" class="btn btn-info btn-sm"
                                                                         onclick="
+                                                                            event.preventDefault();
                                                                             GFFOBJ.toggleProjectionFidelityHalo();
                                                                         "
                                                                         title="Toggle k-NN Fidelity / Distortion Halos"
@@ -1300,6 +1301,24 @@
                                                                         "
                                                                     >
                                                                         <i class="fa fa-bullseye fa-lg"
+                                                                            style="padding: 0;margin: 0; width: 100%"
+                                                                        ></i>
+                                                                    </a>
+
+                                                                    <div style="height: 2px;"></div>
+
+                                                                    <a href="#" id="btnColorByFidelity" class="btn btn-light btn-sm"
+                                                                        onclick="
+                                                                            event.preventDefault();
+                                                                            GFFOBJ.toggleProjectionColorByFidelity();
+                                                                        "
+                                                                        title="Color points by k-NN fidelity (Red = low, Green = high)"
+                                                                        style="width: 100%;
+                                                                            padding: 1px;
+                                                                            border: 1px solid #cbd5e1;
+                                                                        "
+                                                                    >
+                                                                        <i class="fa fa-tint fa-lg"
                                                                             style="padding: 0;margin: 0; width: 100%"
                                                                         ></i>
                                                                     </a>
@@ -1571,14 +1590,14 @@
         <a href="" id="svgdataurl" download="ImageNameHere">click here</a>
     </div>
 
-    <div id="pointdatamodal" onclick="if (event.target === this) { GFFOBJ.closePointDataModal(); }">
-        <div class="pdm-dialog" onclick="event.stopPropagation();">
-            <div class="pdm-header">
+    <div id="pointdatamodal">
+        <div id="pdmDialog" class="pdm-dialog">
+            <div id="pdmDragHeader" class="pdm-header" title="Drag to move media viewer">
                 <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
-                    <i class="fa fa-database"></i>
+                    <i class="fa fa-arrows-alt" style="color: #94a3b8; font-size: 11px;"></i>
                     <strong id="pdmTitle" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Point Data Viewer</strong>
                 </div>
-                <div style="display: flex; align-items: center; gap: 4px; flex: 0 0 auto;">
+                <div style="display: flex; align-items: center; gap: 4px; flex: 0 0 auto;" onmousedown="event.stopPropagation();">
                     <button type="button" class="btn btn-outline-light btn-sm" onclick="GFFOBJ.stepPointDataModal(-1);" title="Previous point">
                         <i class="fa fa-chevron-left"></i>
                     </button>
@@ -1597,6 +1616,7 @@
                 <div id="pdmMediaStage" class="pdm-media-stage"></div>
                 <div id="pdmSidebar" class="pdm-sidebar"></div>
             </div>
+            <div id="pdmResizeHandle" class="pdm-resize-handle" title="Drag to resize"></div>
         </div>
     </div>
     

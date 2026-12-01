@@ -516,58 +516,68 @@ html, body {
   text-overflow: ellipsis;
 }
 
-/* Interactive Point Data Lightbox Modal */
+/* Interactive Point Data Floating, Moveable & Resizable Viewer */
 #pointdatamodal {
   display: none;
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: rgba(15, 23, 42, 0.72);
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
+  background: transparent;
+  pointer-events: none;
   box-sizing: border-box;
 }
 
 #pointdatamodal.open {
-  display: flex;
+  display: block;
 }
 
 .pdm-dialog {
+  position: fixed;
+  pointer-events: auto;
   background: #ffffff;
   color: #0f172a;
-  width: 860px;
+  width: 720px;
+  height: 490px;
+  min-width: 380px;
+  min-height: 260px;
   max-width: 96vw;
-  max-height: 90vh;
+  max-height: 92vh;
   border-radius: 6px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  border: 1px solid #475569;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.38);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  resize: both;
 }
 
 .pdm-header {
   background: #1e293b;
   color: #ffffff;
-  padding: 8px 12px;
+  padding: 7px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  cursor: move;
+  user-select: none;
+  flex: 0 0 auto;
 }
 
 .pdm-body {
   display: flex;
   flex-direction: row;
-  gap: 12px;
-  padding: 12px;
+  gap: 10px;
+  padding: 10px;
   overflow: auto;
   flex: 1 1 auto;
+  min-height: 0;
 }
 
 .pdm-media-stage {
   flex: 1 1 56%;
-  min-width: 280px;
+  min-width: 200px;
+  min-height: 0;
   background: #0f172a;
   color: #e2e8f0;
   border-radius: 4px;
@@ -575,18 +585,28 @@ html, body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 12px;
-  min-height: 300px;
-  max-height: 68vh;
+  padding: 10px;
   overflow: auto;
 }
 
 .pdm-media-stage img {
   max-width: 100%;
-  max-height: 60vh;
+  max-height: 100%;
   object-fit: contain;
   cursor: zoom-in;
   border-radius: 2px;
+}
+
+.pdm-resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, #64748b 50%, #64748b 65%, transparent 65%, transparent 78%, #64748b 78%);
+  opacity: 0.85;
+  z-index: 5;
 }
 
 .pdm-media-stage img.zoomed {
