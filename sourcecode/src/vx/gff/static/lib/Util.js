@@ -92,7 +92,7 @@ function createConstantZoom(svgSelection, onTransform, options) {
             if (d3.event.type === "wheel") {
                 return true;
             }
-            if (panMode || !!d3.event.ctrlKey) {
+            if (panMode) {
                 return !d3.event.button;
             }
             if (hasLassoDrag) {

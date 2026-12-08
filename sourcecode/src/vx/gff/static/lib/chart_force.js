@@ -100,7 +100,7 @@ function chart_force(vertexcolorf, edgecolorf, selft, idview, foncebi, argmsi) {
     var closePath;
     self.drag = d3.drag()
         .filter(function () {
-            return !(self.zoomController && self.zoomController.isPanMode()) && !d3.event.button && !d3.event.altKey && !d3.event.ctrlKey;
+            return !(self.zoomController && self.zoomController.isPanMode()) && !d3.event.button && !d3.event.altKey;
         })
         .on("start", function () {
             self.stopforce();
@@ -330,7 +330,9 @@ function chart_force(vertexcolorf, edgecolorf, selft, idview, foncebi, argmsi) {
                 selft.keepselectvertex = i;
                 mouseoveredx(d);
                 if (d.category == 0) {
-                    var mode = selft.ispresskey == 1 ? "add" : (selft.ispresskey == 2 ? "remove" : "replace");
+                    var isCtrl = (d3.event && (d3.event.ctrlKey || d3.event.metaKey)) || selft.ispresskey == 1;
+                    var isShift = (d3.event && d3.event.shiftKey) || selft.ispresskey == 2;
+                    var mode = isCtrl ? "add" : (isShift ? "remove" : "replace");
                     selft.selectFeatureIds([d.name], mode);
                     self.highlightforce(selft.featureselected, {"silent": true});
                     selft.onFeatureSelectionChanged({"skipFeatureHighlight": true});

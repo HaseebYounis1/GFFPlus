@@ -53,6 +53,10 @@ function plotProjection(projectioncolorf, idview, selfgff, argms) {
             return self.projectioncolorf(range[1] > range[0] ?
                 (value - range[0]) / (range[1] - range[0]) : 0.5);
         }
+        if (self.projectioncolorf && self.projectioncolorf.paletteId === "accessible10" && Array.isArray(self.projectioncolorf.discreteColors)) {
+            var idx = Math.abs(Math.round(Number(value) || 0));
+            return self.projectioncolorf.discreteColors[idx % self.projectioncolorf.discreteColors.length];
+        }
         return self.projectioncolorf(value / targetsize);
     }
 
@@ -102,12 +106,24 @@ function plotProjection(projectioncolorf, idview, selfgff, argms) {
     this.colorByFidelity = !!selfgff.colorByFidelity;
     this.transform = d3.zoomIdentity;
 
+    // 5 crisp, solid, colorblind-safe & high-contrast Fidelity bands (low -> high)
+    // Distinct in both hue and luminance (zero red-green confusion)
+    var FIDELITY_BANDS = [
+        { max: 0.20, color: "#111827", label: "0% - 20% (Very Low Fidelity)" },
+        { max: 0.40, color: "#882255", label: "20% - 40% (Low Fidelity)" },
+        { max: 0.60, color: "#D55E00", label: "40% - 60% (Moderate Fidelity)" },
+        { max: 0.80, color: "#E69F00", label: "60% - 80% (Good Fidelity)" },
+        { max: 1.01, color: "#0072B2", label: "80% - 100% (High Fidelity)" }
+    ];
+
     function fidelityColor(fidVal) {
         var f = Math.max(0.0, Math.min(1.0, isFinite(fidVal) ? fidVal : 1.0));
-        if (typeof d3.interpolateRdYlGn === "function") {
-            return d3.interpolateRdYlGn(f);
+        for (var b = 0; b < FIDELITY_BANDS.length; ++b) {
+            if (f <= FIDELITY_BANDS[b].max) {
+                return FIDELITY_BANDS[b].color;
+            }
         }
-        return d3.interpolateRgbBasis(["#dc2626", "#f59e0b", "#10b981"])(f);
+        return FIDELITY_BANDS[FIDELITY_BANDS.length - 1].color;
     }
 
     function pointFillColor(d) {
@@ -125,18 +141,21 @@ function plotProjection(projectioncolorf, idview, selfgff, argms) {
         if (!self.colorByFidelity) return;
         var barH = Math.max(180, (height || 400) - 20);
         seq2.attr("width", 20).attr("height", barH);
-        var nSteps = 60;
-        var stepH = barH / nSteps;
-        for (var k = 0; k < nSteps; ++k) {
-            var frac = 1.0 - (k / (nSteps - 1));
+        var nBands = FIDELITY_BANDS.length;
+        var bandH = barH / nBands;
+        // Draw high fidelity (top) down to very low fidelity (bottom) as solid high-contrast blocks
+        for (var k = 0; k < nBands; ++k) {
+            var band = FIDELITY_BANDS[nBands - 1 - k];
             seq2.append("rect")
                 .attr("x", 0)
-                .attr("y", k * stepH)
+                .attr("y", k * bandH)
                 .attr("width", 20)
-                .attr("height", stepH + 1)
-                .attr("fill", fidelityColor(frac))
+                .attr("height", Math.max(1, bandH - 1.5))
+                .attr("fill", band.color)
+                .attr("stroke", "#ffffff")
+                .attr("stroke-width", 1)
                 .append("title")
-                .text("Fidelity: " + Math.round(frac * 100) + "%");
+                .text(band.label);
         }
     }
     //this.coords = [],
@@ -156,7 +175,7 @@ function plotProjection(projectioncolorf, idview, selfgff, argms) {
 
     var drag = d3.drag()
         .filter(function () {
-            return !(self.zoomController && self.zoomController.isPanMode()) && !d3.event.button && !d3.event.altKey && !d3.event.ctrlKey;
+            return !(self.zoomController && self.zoomController.isPanMode()) && !d3.event.button && !d3.event.altKey;
         })
         .on("start", function () {
             var srcEvt = d3.event && d3.event.sourceEvent ? d3.event.sourceEvent : null;

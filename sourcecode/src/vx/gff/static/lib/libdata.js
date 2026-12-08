@@ -264,7 +264,6 @@ function GraphFromFeatures() {
     this.csvFileLabels = {};
     this.csvFileColumnName = "";
     this._spacePanActive = false;
-    this._ctrlPanActive = false;
     this.pointFiles = {};
     this.pointFileList = [];
     this.activePointId = null;
@@ -516,8 +515,8 @@ function GraphFromFeatures() {
     this.panModeInstances = false;
 
     this.applyPanModeState = function (which) {
-        var featActive = !!(self.panModeFeatures || self._spacePanActive || self._ctrlPanActive);
-        var instActive = !!(self.panModeInstances || self._spacePanActive || self._ctrlPanActive);
+        var featActive = !!(self.panModeFeatures || self._spacePanActive);
+        var instActive = !!(self.panModeInstances || self._spacePanActive);
         if (which === "features" || !which) {
             var btnF = gelem("btnPanFeatures");
             if (btnF) {
@@ -3683,12 +3682,6 @@ function GraphFromFeatures() {
             var tag = event.target && event.target.tagName ? event.target.tagName.toUpperCase() : "";
             var isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (event.target && event.target.isContentEditable);
             var modalOpen = gelem("pointdatamodal") && gelem("pointdatamodal").classList.contains("open");
-            if ((event.key === "Control" || event.ctrlKey) && !isTyping && !modalOpen) {
-                if (!self._ctrlPanActive) {
-                    self._ctrlPanActive = true;
-                    self.applyPanModeState();
-                }
-            }
             if ((event.code === "Space" || event.key === " ") && !isTyping && !modalOpen) {
                 event.preventDefault();
                 if (!self._spacePanActive) {
@@ -3700,10 +3693,6 @@ function GraphFromFeatures() {
             self.setkey(event);
         });
         document.addEventListener('keyup', (event) => {
-            if ((event.key === "Control" || !event.ctrlKey) && self._ctrlPanActive) {
-                self._ctrlPanActive = false;
-                self.applyPanModeState();
-            }
             if ((event.code === "Space" || event.key === " ") && self._spacePanActive) {
                 self._spacePanActive = false;
                 self.applyPanModeState();
@@ -3711,8 +3700,7 @@ function GraphFromFeatures() {
             self.hidekey();
         });
         window.addEventListener('blur', () => {
-            if (self._ctrlPanActive || self._spacePanActive) {
-                self._ctrlPanActive = false;
+            if (self._spacePanActive) {
                 self._spacePanActive = false;
                 self.applyPanModeState();
             }
