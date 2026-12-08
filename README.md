@@ -1,4 +1,8 @@
-# GFF
+> **Archived Legacy Branch (`old-gff`):** This branch preserves the earlier legacy **GFF** codebase along with its complete commit history.
+>
+> For the latest **GFF+ (EuroVis 2027)** release, please switch to the [**`main`**](../../tree/main) branch (or [`advancements`](../../tree/advancements) for ongoing development).
+
+# GFF (Legacy Archive)
 This code is a new framework for feature analysis where a graph/tree layout is used to represent and explore patterns in features. The methodology is explained in the article "Graphs from Features: Tree-based Graph Layout for Feature Analysis" that is available at [Algorithms Journal](https://www.mdpi.com/1999-4893/13/11/302).
 
 ## Authors
