@@ -654,6 +654,134 @@ html, body {
   background: #e0f2fe;
 }
 
+/* Floating, draggable Manual Point Coloring & Stage History panel */
+.manual-color-panel {
+  display: none;
+  position: fixed;
+  top: 96px;
+  right: 46px;
+  width: 318px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 110px);
+  background: #ffffff;
+  border: 1px solid #94a3b8;
+  border-radius: 6px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
+  z-index: 1060;
+  flex-direction: column;
+  overflow: hidden;
+  text-align: left;
+  font-size: 11px;
+}
+
+.mcp-header {
+  background: #1e293b;
+  color: #ffffff;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: move;
+  user-select: none;
+  flex: 0 0 auto;
+}
+
+.mcp-body {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+
+.mcp-swatches {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.mcp-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid #e2e8f0;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.mcp-swatch:hover {
+  transform: scale(1.1);
+}
+
+.mcp-swatch.active {
+  border-color: #0f172a;
+  box-shadow: 0 0 0 2px #93c5fd;
+  transform: scale(1.1);
+}
+
+.mcp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mcp-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  font-size: 10px;
+  color: #1e293b;
+  cursor: pointer;
+}
+
+.mcp-legend-chip:hover {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+}
+
+.mcp-stages-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.mcp-stage-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #f8fafc;
+  cursor: pointer;
+  font-size: 10.5px;
+  color: #1e293b;
+}
+
+.mcp-stage-item:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.mcp-stage-item.active {
+  background: #eff6ff;
+  border-color: #2563eb;
+  font-weight: 600;
+}
+
+
 
 
 

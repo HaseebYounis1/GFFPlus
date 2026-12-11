@@ -19,13 +19,14 @@ import tempfile
 from pathlib import Path
 from vx.gff.Security import dataset_path, current_account, authorize_dataset
 from vx.gff.Jobs import submit
-from vx.gff.Ingestion import source_ids
+from vx.gff.Ingestion import ingest_csv, sampling_metadata, source_ids
 from vx.com.py.sampling.CSVSample import sample_csv, read_rows
 
 
 import json as ujson
 import glob
 import os
+import re
 
 import pandas as pd
 import numpy as np
@@ -55,7 +56,7 @@ from vx.com.py.database.MongoDB import *
 class Query(BaseHandler):
     STALE_WORKING_TIMEOUT_SECONDS = 15 * 60
 
-    READ_TYPES = {2, 4, 5, 12, 17, 18, 22, 24, 29}
+    READ_TYPES = {2, 4, 5, 12, 17, 18, 22, 24, 29, 32}
     _xai_running = set()
 
     def _request(self):
@@ -63,7 +64,7 @@ class Query(BaseHandler):
         try:
             app = DataTransfer(self.get_argument("data"))
             kind = app.argms["type"]
-            if not isinstance(kind, int) or kind not in set(range(30)) - {3, 14, 15, 16}:
+            if not isinstance(kind, int) or kind not in set(range(33)) - {3, 14, 15, 16}:
                 raise ValueError()
         except (ValueError, TypeError, KeyError):
             raise tornado.web.HTTPError(400, reason="Invalid query")
@@ -104,6 +105,7 @@ class Query(BaseHandler):
             25: Query.ensureSampleCsv,
             27: Query.contrastiveExplanation,
             28: Query.subspacePerturbationPreview,
+            30: Query.toggleDatasetBudget,
         }
         if kind in workers:
             args = (app, self.current_user) if kind == 7 else (app,)
@@ -244,6 +246,15 @@ class Query(BaseHandler):
 
             elif app.argms["type"]==29:
                 obj = ujson.dumps(Query.listPointMedia(app));
+
+            elif app.argms["type"]==30:
+                obj = ujson.dumps(Query.toggleDatasetBudget(app));
+
+            elif app.argms["type"]==31:
+                obj = ujson.dumps(Query.saveManualColors(app));
+
+            elif app.argms["type"]==32:
+                obj = ujson.dumps(Query.loadManualColors(app));
 
 
         #except Exception as e:
@@ -847,6 +858,126 @@ class Query(BaseHandler):
         return {"status": "ok", "files": files}
 
     @staticmethod
+    def toggleDatasetBudget(app):
+        idin = Query.converid(app.argms["file"])
+        directory = dataset_path(idin)
+        use_budget = bool(app.argms.get("use_budget", True))
+        raw_budget = app.argms.get("budget")
+        budget_val = None
+        if use_budget and raw_budget not in (None, ""):
+            try:
+                budget_val = max(1, int(raw_budget))
+            except (TypeError, ValueError):
+                budget_val = None
+        metadata = ingest_csv(
+            directory,
+            budget=budget_val,
+            use_budget=use_budget,
+            allow_custom_budget=True,
+        )
+        for stale_name in ("instance.obj", "sample_row_ids.json"):
+            stale = directory / stale_name
+            if stale.exists():
+                try:
+                    stale.unlink()
+                except OSError:
+                    pass
+        DBX.update(DBS.DBGFF, "data", {"_id": idin}, {"sampling": metadata})
+        return {"status": "ok", "sampling": metadata}
+
+    @staticmethod
+    def _sanitize_hex_color(value):
+        text = str(value or "").strip()
+        if re.fullmatch(r"#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3}", text):
+            return text.upper()
+        return ""
+
+    @staticmethod
+    def saveManualColors(app):
+        idin = Query.converid(app.argms["file"])
+        directory = dataset_path(idin)
+        payload = app.argms.get("data")
+        if not isinstance(payload, dict):
+            raise tornado.web.HTTPError(400, reason="Invalid manual color payload")
+        raw_stages = payload.get("stages", [])
+        if not isinstance(raw_stages, list):
+            raise tornado.web.HTTPError(400, reason="Invalid manual color stages")
+
+        clean_stages = []
+        for idx, stage in enumerate(raw_stages[-100:]):
+            if not isinstance(stage, dict):
+                continue
+            raw_sel = stage.get("selected_ids", [])
+            clean_sel = []
+            seen_sel = set()
+            if isinstance(raw_sel, list):
+                for item in raw_sel[:50000]:
+                    try:
+                        pid = int(item)
+                    except (TypeError, ValueError):
+                        continue
+                    if pid not in seen_sel:
+                        seen_sel.add(pid)
+                        clean_sel.append(pid)
+
+            raw_colors = stage.get("point_colors", {})
+            clean_colors = {}
+            if isinstance(raw_colors, dict):
+                for k, v in raw_colors.items():
+                    try:
+                        pid_key = str(int(k))
+                    except (TypeError, ValueError):
+                        continue
+                    if isinstance(v, dict):
+                        hex_val = Query._sanitize_hex_color(v.get("color"))
+                        lbl_val = str(v.get("label") or "")[:64]
+                    else:
+                        hex_val = Query._sanitize_hex_color(v)
+                        lbl_val = ""
+                    if hex_val:
+                        clean_colors[pid_key] = {"color": hex_val, "label": lbl_val}
+
+            clean_stages.append({
+                "index": idx,
+                "name": str(stage.get("name") or f"Stage {idx}")[:120],
+                "action": str(stage.get("action") or "paint")[:32],
+                "color": Query._sanitize_hex_color(stage.get("color")),
+                "label": str(stage.get("label") or "")[:64],
+                "timestamp": str(stage.get("timestamp") or "")[:40],
+                "selected_ids": clean_sel,
+                "point_colors": clean_colors,
+            })
+
+        try:
+            active_stage = int(payload.get("active_stage", max(0, len(clean_stages) - 1)))
+        except (TypeError, ValueError):
+            active_stage = max(0, len(clean_stages) - 1)
+        if clean_stages:
+            active_stage = max(0, min(active_stage, len(clean_stages) - 1))
+        else:
+            active_stage = 0
+
+        doc = {"active_stage": active_stage, "stages": clean_stages}
+        target_path = directory / "manual_colors.json"
+        DBFile.writeFile(str(target_path), doc)
+        return {"status": "ok", "active_stage": active_stage, "stage_count": len(clean_stages)}
+
+    @staticmethod
+    def loadManualColors(app):
+        idin = Query.converid(app.argms["file"])
+        directory = dataset_path(idin)
+        target_path = directory / "manual_colors.json"
+        if target_path.is_file():
+            doc = DBFile.openFile(str(target_path))
+            if isinstance(doc, dict) and isinstance(doc.get("stages"), list):
+                stages = doc.get("stages", [])
+                active = int(doc.get("active_stage", max(0, len(stages) - 1))) if stages else 0
+                if stages:
+                    active = max(0, min(active, len(stages) - 1))
+                return {"status": "ok", "active_stage": active, "stages": stages}
+        return {"status": "ok", "active_stage": 0, "stages": []}
+
+    @staticmethod
     def makeInstancesLabels(app):
         idin = Query.converid(app.argms["file"])
         colid = int(app.argms["idinstanceslabels"])
@@ -959,6 +1090,8 @@ class Query(BaseHandler):
                 """ making projection from features selected """
                 r["_id_user"] = str(r["_id_user"])            
                 rs = r
+                if not rs.get("sampling"):
+                    rs["sampling"] = sampling_metadata(dataset_path(idin))
 
                 rs["fenames"] = Query.loadatributenames(app)
                 rs["lastversion"] = Settings.VERSION

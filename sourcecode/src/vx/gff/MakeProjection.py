@@ -83,7 +83,9 @@ class MakeProjection():
         selected_load_ids = None
         if featureselected:
             selected_load_ids = featureselected + [targeti]
-        XDF = DataMatrix(filefe, selectedfeids=selected_load_ids, max_rows=5000, dtype=np.float64)
+        metadata = sampling_metadata(filefepath)
+        load_max_rows = None if metadata.get("budget_enabled") is False else 5000
+        XDF = DataMatrix(filefe, selectedfeids=selected_load_ids, max_rows=load_max_rows, dtype=np.float64)
         #target_index = XDF.columnindex(target)
 
         colsindexes = XDF.columnsindexes()
@@ -119,7 +121,6 @@ class MakeProjection():
             raise ValueError("Target contains missing or nonfinite values")
         local_ids = XDF._row_ids
         row_ids = source_ids(filefepath, local_ids)
-        metadata = sampling_metadata(filefepath)
         original_rows = metadata.get("original_rows", XDF._total_rows)
         sample_size = argms.get("submodular_size")
         if sample_size not in (None, ""):
@@ -131,8 +132,14 @@ class MakeProjection():
             X, yt = X[selected], yt[selected]
             XR = XR.selectrows(selected.tolist())
         if metadata or sample_size not in (None, "") or original_rows > len(X):
-            self.data["sampling"] = {"method": metadata.get("method", "uniform_reservoir"),
-                                     "original_rows": original_rows, "selected_rows": len(X), "seed": 7}
+            self.data["sampling"] = {
+                "method": metadata.get("method", "uniform_reservoir"),
+                "budget_enabled": metadata.get("budget_enabled", True),
+                "original_rows": original_rows,
+                "selected_rows": len(X),
+                "automatic_budget": metadata.get("automatic_budget"),
+                "seed": 7,
+            }
         N = X.shape[0]
 
         X2 = []

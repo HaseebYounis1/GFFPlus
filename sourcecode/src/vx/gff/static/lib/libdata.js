@@ -1997,6 +1997,7 @@ function GraphFromFeatures() {
     this.onInstanceSelectionChanged = function (groupA, groupB) {
         groupA = Array.isArray(groupA) ? groupA : [];
         groupB = Array.isArray(groupB) ? groupB : [];
+        self.updateManualPaintSelectionCount();
         if (self.pointFileList.length > 0) {
             var combinedIds = groupA.concat(groupB);
             if (combinedIds.length > 0) {
@@ -2078,6 +2079,12 @@ function GraphFromFeatures() {
     };
 
     this.colorByFidelity = false;
+    this.samplingInfo = {};
+    this.manualColorState = { active_stage: 0, stages: [] };
+    this.manualPointColors = {};
+    this.manualBrushColor = "#DC2626";
+    this.manualBrushLabel = "Red";
+    this._manualPanelDragInit = false;
 
     this.toggleProjectionColorByFidelity = function () {
         self.colorByFidelity = !self.colorByFidelity;
@@ -2090,6 +2097,437 @@ function GraphFromFeatures() {
             self.layoutinstance.setColorByFidelity(self.colorByFidelity);
         }
         return self.colorByFidelity;
+    };
+
+    this.updateBudgetButtonUI = function (sampling) {
+        if (sampling && typeof sampling === "object" && Object.keys(sampling).length > 0) {
+            self.samplingInfo = Object.assign({}, self.samplingInfo || {}, sampling);
+        }
+        var info = self.samplingInfo || {};
+        var budgetEnabled = !(info.budget_enabled === false || info.method === "full");
+        var btn = gelem("btnToggleBudget");
+        var inp = gelem("submodular_size");
+        var origRows = info.original_rows !== undefined ? info.original_rows : "?";
+        var selRows = info.selected_rows !== undefined ? info.selected_rows : "?";
+        if (btn) {
+            btn.classList.toggle("btn-warning", budgetEnabled);
+            btn.classList.toggle("btn-success", !budgetEnabled);
+            if (budgetEnabled) {
+                btn.textContent = "Budget: ON";
+                btn.title = "Showing " + selRows + " of " + origRows + " rows (submodular budget ON). Click to turn OFF and show all " + origRows + " rows.";
+            } else {
+                btn.textContent = "All Rows";
+                btn.title = "Showing all " + origRows + " rows (budget OFF). Click to re-enable submodular budget.";
+            }
+        }
+        if (inp) {
+            inp.disabled = !budgetEnabled;
+            inp.placeholder = budgetEnabled ? "Auto" : "All";
+        }
+    };
+
+    this.toggleDatasetBudget = function () {
+        if (!self.datafileselected) {
+            self.mw.alert("Row Budget", "Open a dataset before toggling the row budget.");
+            return;
+        }
+        var info = self.samplingInfo || {};
+        var currentlyEnabled = !(info.budget_enabled === false || info.method === "full");
+        var nextUseBudget = !currentlyEnabled;
+        var budgetInput = gelem("submodular_size");
+        var budgetVal = nextUseBudget && budgetInput ? trim(budgetInput.value) : "";
+        if (!nextUseBudget && budgetInput) {
+            budgetInput.value = "";
+        }
+        var ob = new ServiceData(nextUseBudget ? "applying submodular row budget" : "loading all dataset rows");
+        ob.in.argms["type"] = 30;
+        ob.in.argms["file"] = self.datafileselected;
+        ob.in.argms["use_budget"] = nextUseBudget;
+        ob.in.argms["budget"] = budgetVal;
+        ob.event = function () {
+            if (!this.ou || this.ou.status !== "ok") {
+                self.mw.alert("Row Budget", (this.ou && (this.ou.message || this.ou.statusval)) || "Could not update row budget.");
+                return;
+            }
+            var updatedSampling = this.ou.sampling || {};
+            self.samplingInfo = updatedSampling;
+            if (self.datagff) {
+                self.datagff.sampling = updatedSampling;
+            }
+            self.updateBudgetButtonUI(updatedSampling);
+            self.dataload = [];
+            self.dataloadfile = "";
+            self.dataloadids = null;
+            self.csvFileLabels = {};
+            self.autoLoadCsvFileLabels();
+            var labelCol = gvalue("idinstanceslabels");
+            if (labelCol && String(labelCol).trim() !== "") {
+                self.makeInstancesLabels(trim(labelCol));
+            }
+            if (self.featureselected && self.featureselected.length >= 2) {
+                self.visInstnaces();
+            }
+        };
+        ob.start();
+    };
+
+    this._initManualPanelDrag = function () {
+        if (self._manualPanelDragInit) return;
+        var panel = gelem("manualColorPanel");
+        var header = gelem("manualColorPanelHeader");
+        if (!panel || !header) return;
+        self._manualPanelDragInit = true;
+        var drag = null;
+        header.addEventListener("mousedown", function (e) {
+            if (e.button !== 0) return;
+            var rect = panel.getBoundingClientRect();
+            drag = { dx: e.clientX - rect.left, dy: e.clientY - rect.top };
+            panel.style.right = "auto";
+            panel.style.left = rect.left + "px";
+            panel.style.top = rect.top + "px";
+            e.preventDefault();
+        });
+        document.addEventListener("mousemove", function (e) {
+            if (!drag) return;
+            var maxL = Math.max(8, (window.innerWidth || 1280) - panel.offsetWidth - 8);
+            var maxT = Math.max(8, (window.innerHeight || 800) - 48);
+            panel.style.left = Math.max(8, Math.min(maxL, e.clientX - drag.dx)) + "px";
+            panel.style.top = Math.max(8, Math.min(maxT, e.clientY - drag.dy)) + "px";
+        });
+        document.addEventListener("mouseup", function () {
+            drag = null;
+        });
+    };
+
+    this.toggleManualColorPanel = function (forceOpen) {
+        var panel = gelem("manualColorPanel");
+        var btn = gelem("btnManualPaintPanel");
+        if (!panel) return;
+        var isOpen = panel.style.display === "flex";
+        var nextOpen = forceOpen !== undefined ? !!forceOpen : !isOpen;
+        panel.style.display = nextOpen ? "flex" : "none";
+        if (btn) {
+            btn.classList.toggle("btn-primary", nextOpen);
+            btn.classList.toggle("btn-light", !nextOpen);
+        }
+        if (nextOpen) {
+            self._initManualPanelDrag();
+            self.renderManualColorPanel();
+        }
+    };
+
+    this.setManualBrushColor = function (hex, defaultLabel) {
+        var cleanHex = String(hex || "#DC2626").trim().toUpperCase();
+        self.manualBrushColor = cleanHex;
+        var picker = gelem("manualColorPicker");
+        if (picker && /^#[0-9A-F]{6}$/.test(cleanHex)) {
+            picker.value = cleanHex;
+        }
+        var labelInput = gelem("manualColorLabel");
+        if (labelInput && defaultLabel !== undefined && defaultLabel !== "") {
+            var knownDefaults = ["Red", "Blue", "Green", "Orange", "Purple", "Gold", "Magenta", "Charcoal"];
+            var cur = trim(labelInput.value);
+            if (!cur || knownDefaults.indexOf(cur) >= 0) {
+                labelInput.value = defaultLabel;
+            }
+        }
+        var swatches = document.querySelectorAll("#manualColorSwatches .mcp-swatch");
+        for (var i = 0; i < swatches.length; ++i) {
+            var sc = String(swatches[i].getAttribute("data-color") || "").toUpperCase();
+            swatches[i].classList.toggle("active", sc === cleanHex);
+        }
+    };
+
+    this.updateManualPaintSelectionCount = function () {
+        var el = gelem("manualPaintSelectedCount");
+        if (!el) return;
+        var count = (self.layoutinstance && Array.isArray(self.layoutinstance.selected))
+            ? self.layoutinstance.selected.length : 0;
+        el.textContent = String(count);
+    };
+
+    this._ensureManualColorBaseStage = function () {
+        if (!self.manualColorState || typeof self.manualColorState !== "object") {
+            self.manualColorState = { active_stage: 0, stages: [] };
+        }
+        if (!Array.isArray(self.manualColorState.stages) || self.manualColorState.stages.length === 0) {
+            self.manualColorState.stages = [{
+                index: 0,
+                name: "Initial (Default Target Colors)",
+                action: "init",
+                color: "",
+                label: "",
+                timestamp: "",
+                selected_ids: [],
+                point_colors: {}
+            }];
+            self.manualColorState.active_stage = 0;
+        }
+    };
+
+    this._clonePointColors = function (src) {
+        var out = {};
+        if (src && typeof src === "object") {
+            for (var k of Object.keys(src)) {
+                if (src[k] && src[k].color) {
+                    out[String(k)] = { color: String(src[k].color), label: String(src[k].label || "") };
+                }
+            }
+        }
+        return out;
+    };
+
+    this._applyActiveManualStageToCanvas = function (restoreSelection) {
+        self._ensureManualColorBaseStage();
+        var stages = self.manualColorState.stages;
+        var idx = Math.max(0, Math.min(parseInt(self.manualColorState.active_stage, 10) || 0, stages.length - 1));
+        self.manualColorState.active_stage = idx;
+        var stage = stages[idx];
+        self.manualPointColors = self._clonePointColors(stage.point_colors);
+        if (self.layoutinstance && self.layoutinstance.setManualPointColors) {
+            self.layoutinstance.setManualPointColors(self.manualPointColors);
+        }
+        if (restoreSelection && self.layoutinstance && self.layoutinstance.selectAndHighlightPoints) {
+            self.layoutinstance.selectAndHighlightPoints(stage.selected_ids || []);
+        }
+        self.renderManualColorPanel();
+    };
+
+    this.applyManualColorToSelected = function () {
+        if (!self.datafileselected) {
+            self.mw.alert("Manual Point Color", "Open a dataset before painting points.");
+            return;
+        }
+        var selected = (self.layoutinstance && Array.isArray(self.layoutinstance.selected))
+            ? self.layoutinstance.selected.slice() : [];
+        if (selected.length === 0) {
+            self.mw.alert("Manual Point Color", "Select one or more points in the projection (lasso or Ctrl+Click) before applying a color.");
+            return;
+        }
+        if (self.colorByFidelity) {
+            self.toggleProjectionColorByFidelity();
+        }
+        self._ensureManualColorBaseStage();
+        var state = self.manualColorState;
+        var curIdx = Math.max(0, Math.min(parseInt(state.active_stage, 10) || 0, state.stages.length - 1));
+        state.stages = state.stages.slice(0, curIdx + 1);
+        var prevColors = self._clonePointColors(state.stages[state.stages.length - 1].point_colors);
+        var colorHex = String(self.manualBrushColor || "#DC2626").toUpperCase();
+        var lblInput = gelem("manualColorLabel");
+        var lbl = lblInput ? trim(lblInput.value) : "";
+        for (var i = 0; i < selected.length; ++i) {
+            prevColors[String(selected[i])] = { color: colorHex, label: lbl };
+        }
+        var nextIdx = state.stages.length;
+        var nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        state.stages.push({
+            index: nextIdx,
+            name: (lbl || colorHex) + " (" + selected.length + " pts)",
+            action: "paint",
+            color: colorHex,
+            label: lbl,
+            timestamp: nowStr,
+            selected_ids: selected.map(function (v) { return parseInt(v, 10); }).filter(function (v) { return !isNaN(v); }),
+            point_colors: prevColors
+        });
+        state.active_stage = state.stages.length - 1;
+        self._applyActiveManualStageToCanvas(false);
+        self.saveManualColorState();
+    };
+
+    this.clearManualColorOnSelected = function () {
+        if (!self.datafileselected) return;
+        var selected = (self.layoutinstance && Array.isArray(self.layoutinstance.selected))
+            ? self.layoutinstance.selected.slice() : [];
+        if (selected.length === 0) {
+            self.mw.alert("Manual Point Color", "Select points first to clear their manual color.");
+            return;
+        }
+        self._ensureManualColorBaseStage();
+        var state = self.manualColorState;
+        var curIdx = Math.max(0, Math.min(parseInt(state.active_stage, 10) || 0, state.stages.length - 1));
+        state.stages = state.stages.slice(0, curIdx + 1);
+        var prevColors = self._clonePointColors(state.stages[state.stages.length - 1].point_colors);
+        var changed = 0;
+        for (var i = 0; i < selected.length; ++i) {
+            var key = String(selected[i]);
+            if (prevColors[key]) {
+                delete prevColors[key];
+                changed++;
+            }
+        }
+        if (changed === 0) return;
+        var nextIdx = state.stages.length;
+        var nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        state.stages.push({
+            index: nextIdx,
+            name: "Clear selected (" + changed + " pts)",
+            action: "clear",
+            color: "",
+            label: "",
+            timestamp: nowStr,
+            selected_ids: selected.map(function (v) { return parseInt(v, 10); }).filter(function (v) { return !isNaN(v); }),
+            point_colors: prevColors
+        });
+        state.active_stage = state.stages.length - 1;
+        self._applyActiveManualStageToCanvas(false);
+        self.saveManualColorState();
+    };
+
+    this.resetAllManualColors = function () {
+        if (!self.datafileselected) return;
+        if (!self.manualPointColors || Object.keys(self.manualPointColors).length === 0) return;
+        self._ensureManualColorBaseStage();
+        var state = self.manualColorState;
+        var curIdx = Math.max(0, Math.min(parseInt(state.active_stage, 10) || 0, state.stages.length - 1));
+        state.stages = state.stages.slice(0, curIdx + 1);
+        var nextIdx = state.stages.length;
+        var nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        state.stages.push({
+            index: nextIdx,
+            name: "Reset all to default",
+            action: "reset",
+            color: "",
+            label: "",
+            timestamp: nowStr,
+            selected_ids: [],
+            point_colors: {}
+        });
+        state.active_stage = state.stages.length - 1;
+        self._applyActiveManualStageToCanvas(true);
+        self.saveManualColorState();
+    };
+
+    this.goToManualColorStage = function (stageIndex) {
+        self._ensureManualColorBaseStage();
+        var stages = self.manualColorState.stages;
+        var targetIdx = Math.max(0, Math.min(parseInt(stageIndex, 10) || 0, stages.length - 1));
+        self.manualColorState.active_stage = targetIdx;
+        var targetColors = stages[targetIdx] ? stages[targetIdx].point_colors : {};
+        if (self.colorByFidelity && targetColors && Object.keys(targetColors).length > 0) {
+            self.toggleProjectionColorByFidelity();
+        }
+        self._applyActiveManualStageToCanvas(true);
+        self.saveManualColorState();
+    };
+
+    this.stepManualColorStage = function (delta) {
+        self._ensureManualColorBaseStage();
+        var cur = parseInt(self.manualColorState.active_stage, 10) || 0;
+        var next = cur + (parseInt(delta, 10) || 0);
+        if (next >= 0 && next < self.manualColorState.stages.length) {
+            self.goToManualColorStage(next);
+        }
+    };
+
+    this.selectPointsByManualColor = function (hex) {
+        if (!self.layoutinstance || !self.layoutinstance.selectAndHighlightPoints) return;
+        var targetHex = String(hex || "").toUpperCase();
+        var ids = [];
+        for (var k of Object.keys(self.manualPointColors || {})) {
+            if (self.manualPointColors[k] && String(self.manualPointColors[k].color || "").toUpperCase() === targetHex) {
+                ids.push(parseInt(k, 10));
+            }
+        }
+        self.layoutinstance.selectAndHighlightPoints(ids);
+        self.renderManualColorPanel();
+    };
+
+    this.saveManualColorState = function () {
+        if (!self.datafileselected) return;
+        var ob = new ServiceData("saving manual point colors");
+        ob.in.argms["type"] = 31;
+        ob.in.argms["file"] = self.datafileselected;
+        ob.in.argms["data"] = self.manualColorState;
+        ob.event = function () {};
+        ob.start();
+    };
+
+    this.loadManualColorState = function () {
+        if (!self.datafileselected) return;
+        var targetFile = self.datafileselected;
+        var ob = new ServiceData("loading manual point colors");
+        ob.in.argms["type"] = 32;
+        ob.in.argms["file"] = targetFile;
+        ob.event = function () {
+            if (self.datafileselected !== targetFile) return;
+            if (this.ou && this.ou.status === "ok" && Array.isArray(this.ou.stages) && this.ou.stages.length > 0) {
+                self.manualColorState = {
+                    active_stage: parseInt(this.ou.active_stage, 10) || 0,
+                    stages: this.ou.stages
+                };
+            } else {
+                self.manualColorState = { active_stage: 0, stages: [] };
+                self._ensureManualColorBaseStage();
+            }
+            self._applyActiveManualStageToCanvas(false);
+        };
+        ob.start();
+    };
+
+    this.renderManualColorPanel = function () {
+        self.updateManualPaintSelectionCount();
+        self._ensureManualColorBaseStage();
+        var state = self.manualColorState;
+        var activeIdx = Math.max(0, Math.min(parseInt(state.active_stage, 10) || 0, state.stages.length - 1));
+        var undoBtn = gelem("btnManualUndo");
+        var redoBtn = gelem("btnManualRedo");
+        if (undoBtn) undoBtn.disabled = activeIdx <= 0;
+        if (redoBtn) redoBtn.disabled = activeIdx >= state.stages.length - 1;
+
+        var legendEl = gelem("manualColorLegend");
+        if (legendEl) {
+            var groups = {};
+            for (var pid of Object.keys(self.manualPointColors || {})) {
+                var entry = self.manualPointColors[pid];
+                if (!entry || !entry.color) continue;
+                var hex = String(entry.color).toUpperCase();
+                if (!groups[hex]) {
+                    groups[hex] = { color: hex, labels: {}, count: 0 };
+                }
+                groups[hex].count += 1;
+                if (entry.label) groups[hex].labels[entry.label] = true;
+            }
+            var chips = [];
+            for (var gHex of Object.keys(groups)) {
+                var g = groups[gHex];
+                var lNames = Object.keys(g.labels);
+                var gText = (lNames.length > 0 ? lNames.join("/") : gHex) + " (" + g.count + ")";
+                chips.push(
+                    "<span class='mcp-legend-chip' title='Click to select all " + g.count + " points with this color' onclick='GFFOBJ.selectPointsByManualColor(\"" + self.escapeHTML(gHex) + "\");'>" +
+                        "<span style='display:inline-block;width:10px;height:10px;border-radius:50%;background:" + self.escapeHTML(gHex) + ";border:1px solid #334155;'></span>" +
+                        "<span>" + self.escapeHTML(gText) + "</span>" +
+                    "</span>"
+                );
+            }
+            legendEl.innerHTML = chips.join("");
+        }
+
+        var stagesEl = gelem("manualColorStagesList");
+        if (stagesEl) {
+            var rows = [];
+            for (var s = state.stages.length - 1; s >= 0; --s) {
+                var st = state.stages[s];
+                var isAct = s === activeIdx;
+                var paintedCount = st.point_colors ? Object.keys(st.point_colors).length : 0;
+                var selCount = Array.isArray(st.selected_ids) ? st.selected_ids.length : 0;
+                var dotHtml = st.color
+                    ? "<span style='display:inline-block;width:10px;height:10px;border-radius:50%;background:" + self.escapeHTML(st.color) + ";border:1px solid #334155;flex:0 0 auto;'></span>"
+                    : "<span style='display:inline-block;width:10px;height:10px;border-radius:50%;background:#e2e8f0;border:1px solid #64748b;flex:0 0 auto;'></span>";
+                rows.push(
+                    "<div class='mcp-stage-item" + (isAct ? " active" : "") + "' onclick='GFFOBJ.goToManualColorStage(" + s + ");' title='Click to restore Stage " + s + " colors and selected points'>" +
+                        "<div style='display:flex;align-items:center;gap:6px;min-width:0;'>" +
+                            dotHtml +
+                            "<span style='white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'><strong>#" + s + "</strong> " + self.escapeHTML(st.name || "Stage") + "</span>" +
+                        "</div>" +
+                        "<span style='font-size:9.5px;color:#475569;flex:0 0 auto;white-space:nowrap;'>" +
+                            selCount + " sel · " + paintedCount + " total" +
+                        "</span>" +
+                    "</div>"
+                );
+            }
+            stagesEl.innerHTML = rows.join("");
+        }
     };
 
     this.toggleProjectionFidelityHalo = function () {
@@ -2111,6 +2549,7 @@ function GraphFromFeatures() {
                 self.layoutinstance.clearGhostTrails();
             }
         }
+        self.updateManualPaintSelectionCount();
         self.refreshFeatureNodeStyles();
         self.renderXAISelectedSummary();
     };
@@ -2557,6 +2996,9 @@ function GraphFromFeatures() {
 
     this.processFeaturesResults = function(ds){
         self.shifflayoutcontrols("mainlayout");
+        if (ds && ds.sampling) {
+            self.updateBudgetButtonUI(ds.sampling);
+        }
         self.lfenamesindex = {};
         ds.layoutfeature = ds.layoutfeature || {};
         ds.layoutfeature.graph = ds.layoutfeature.graph || {};
@@ -2732,6 +3174,9 @@ function GraphFromFeatures() {
     this.processInstancesResults = function(ds){
         self.shifflayoutcontrols("mainlayout");
         ds.layoutinstance = ds.layoutinstance || {};
+        if ((ds.layoutinstance && ds.layoutinstance.sampling) || ds.sampling) {
+            self.updateBudgetButtonUI((ds.layoutinstance && ds.layoutinstance.sampling) || ds.sampling);
+        }
         if ("lastversion" in ds && "versioninstance" in ds && ds["lastversion"] == ds["versioninstance"]) {
             //self.dataoutinstance = ds;
             if ("configinstance" in ds) {
@@ -2769,6 +3214,10 @@ function GraphFromFeatures() {
                         //var data = ds["layoutinstance"];
                         argms = {"infleft": 'infleft2',"infright": 'infright2'};
                         self.layoutinstance = new plotProjection(ProjectionColorF, "#visp", self, argms);
+                        if (self.layoutinstance.setManualPointColors) {
+                            self.layoutinstance.setManualPointColors(self.manualPointColors || {});
+                        }
+                        self.renderManualColorPanel();
                         self.applyPanModeState("instances");
                         if (!self.updateProjectionFallbackStatus(ds)) {
                             var q = ds.layoutinstance.quality;
@@ -2873,6 +3322,11 @@ function GraphFromFeatures() {
 
         self.clearPointFiles();
         self.idinstancelabel = {};
+        self.samplingInfo = {};
+        self.manualColorState = { active_stage: 0, stages: [] };
+        self.manualPointColors = {};
+        self.updateBudgetButtonUI({});
+        self.renderManualColorPanel();
         self.cleanfeatures();
         self.cleaninstances();
 
@@ -2902,6 +3356,7 @@ function GraphFromFeatures() {
 
         self.dequeLoadDataset(self.datafileselected);
         self.loadServerPointMedia();
+        self.loadManualColorState();
 
 
     };

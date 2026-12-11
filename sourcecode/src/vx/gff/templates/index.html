@@ -1046,7 +1046,7 @@
                                     <div style="display: flex; align-items: center; gap: 3px; width: 100%; color: #fff;">
                                         <div style="font-size: 9px; flex: 0 0 76px; width: 76px; overflow: hidden;">PROJECTION</div>
                                         <div style="font-size: 9px; flex: 0 0 76px; width: 76px; overflow: hidden;">PROXIMITY</div>
-                                        <div style="font-size: 9px; flex: 0 0 68px; width: 68px; overflow: hidden;">MAX ROWS</div>
+                                        <div style="font-size: 9px; flex: 0 0 118px; width: 118px; overflow: hidden;">ROW BUDGET</div>
                                         <div style="font-size: 9px; flex: 0 0 88px; width: 88px; overflow: hidden;">SELECT ID</div>
                                         <div style="font-size: 9px; flex: 1 1 auto; text-align: left; overflow: hidden;">POINT FILES</div>
                                         <div style="font-size: 9px; flex: 0 0 32px; width: 32px; text-align: right;">RUN</div>
@@ -1074,10 +1074,18 @@
                                                 <option value="Euclidean">Euclidean</option>
                                                 <option value="DCosine">Cosine</option>
                                             </select>
-                                            <input id="submodular_size" type="number" min="1" step="1"
-                                                class="form-control form-control-sm" placeholder="Auto"
-                                                style="flex: 0 0 68px; width: 68px;"
-                                                title="Uploads are sampled automatically. Optionally reduce the working sample further; press Execute to apply.">
+                                            <div style="flex: 0 0 118px; width: 118px; display: flex; align-items: center; gap: 2px;">
+                                                <button type="button" id="btnToggleBudget"
+                                                    class="btn btn-warning btn-sm"
+                                                    onclick="GFFOBJ.toggleDatasetBudget();"
+                                                    title="Submodular row budget is ON. Click to turn OFF and show all rows."
+                                                    style="flex: 0 0 auto; padding: 1px 5px; font-size: 9px; font-weight: 700; white-space: nowrap;"
+                                                >Budget: ON</button>
+                                                <input id="submodular_size" type="number" min="1" step="1"
+                                                    class="form-control form-control-sm" placeholder="Auto"
+                                                    style="flex: 1 1 auto; min-width: 40px;"
+                                                    title="Uploads are sampled automatically. Optionally enter a custom row budget; press Execute or toggle Budget to apply.">
+                                            </div>
                                             <select id="idinstanceslabels"
                                                 class="form-control form-control-sm"
                                                 style="flex: 0 0 88px; width: 88px;"
@@ -1319,6 +1327,24 @@
                                                                         "
                                                                     >
                                                                         <i class="fa fa-tint fa-lg"
+                                                                            style="padding: 0;margin: 0; width: 100%"
+                                                                        ></i>
+                                                                    </a>
+
+                                                                    <div style="height: 2px;"></div>
+
+                                                                    <a href="#" id="btnManualPaintPanel" class="btn btn-light btn-sm"
+                                                                        onclick="
+                                                                            event.preventDefault();
+                                                                            GFFOBJ.toggleManualColorPanel();
+                                                                        "
+                                                                        title="Manual Point Coloring & Stage History (paint selected points & step through saved stages)"
+                                                                        style="width: 100%;
+                                                                            padding: 1px;
+                                                                            border: 1px solid #cbd5e1;
+                                                                        "
+                                                                    >
+                                                                        <i class="fa fa-paint-brush fa-lg"
                                                                             style="padding: 0;margin: 0; width: 100%"
                                                                         ></i>
                                                                     </a>
@@ -1617,6 +1643,93 @@
                 <div id="pdmSidebar" class="pdm-sidebar"></div>
             </div>
             <div id="pdmResizeHandle" class="pdm-resize-handle" title="Drag to resize"></div>
+        </div>
+    </div>
+
+    <div id="manualColorPanel" class="manual-color-panel">
+        <div id="manualColorPanelHeader" class="mcp-header" title="Drag to move panel">
+            <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+                <i class="fa fa-paint-brush" style="color: #93c5fd; font-size: 11px;"></i>
+                <strong style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Manual Point Coloring &amp; Stages</strong>
+            </div>
+            <button type="button" class="btn btn-outline-light btn-sm"
+                style="padding: 0 5px; font-size: 11px; line-height: 1.4;"
+                onmousedown="event.stopPropagation();"
+                onclick="GFFOBJ.toggleManualColorPanel(false);"
+                title="Close panel">
+                <i class="fa fa-times"></i>
+            </button>
+        </div>
+        <div class="mcp-body">
+            <div style="display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; color: #334155;">
+                <span>Selected: <strong id="manualPaintSelectedCount">0</strong> pts</span>
+                <span style="font-size: 9.5px; color: #64748b;">Lasso or Ctrl+Click points, then Paint</span>
+            </div>
+
+            <div class="mcp-swatches" id="manualColorSwatches">
+                <button type="button" class="mcp-swatch active" data-color="#DC2626" style="background: #DC2626;" title="Red (#DC2626)" onclick="GFFOBJ.setManualBrushColor('#DC2626', 'Red');"></button>
+                <button type="button" class="mcp-swatch" data-color="#0072B2" style="background: #0072B2;" title="Blue (#0072B2)" onclick="GFFOBJ.setManualBrushColor('#0072B2', 'Blue');"></button>
+                <button type="button" class="mcp-swatch" data-color="#009E73" style="background: #009E73;" title="Green (#009E73)" onclick="GFFOBJ.setManualBrushColor('#009E73', 'Green');"></button>
+                <button type="button" class="mcp-swatch" data-color="#D55E00" style="background: #D55E00;" title="Orange (#D55E00)" onclick="GFFOBJ.setManualBrushColor('#D55E00', 'Orange');"></button>
+                <button type="button" class="mcp-swatch" data-color="#7C3AED" style="background: #7C3AED;" title="Purple (#7C3AED)" onclick="GFFOBJ.setManualBrushColor('#7C3AED', 'Purple');"></button>
+                <button type="button" class="mcp-swatch" data-color="#E69F00" style="background: #E69F00;" title="Gold (#E69F00)" onclick="GFFOBJ.setManualBrushColor('#E69F00', 'Gold');"></button>
+                <button type="button" class="mcp-swatch" data-color="#CC79A7" style="background: #CC79A7;" title="Magenta (#CC79A7)" onclick="GFFOBJ.setManualBrushColor('#CC79A7', 'Magenta');"></button>
+                <button type="button" class="mcp-swatch" data-color="#111827" style="background: #111827;" title="Charcoal (#111827)" onclick="GFFOBJ.setManualBrushColor('#111827', 'Charcoal');"></button>
+                <input type="color" id="manualColorPicker" value="#DC2626"
+                    title="Pick any custom color"
+                    onchange="GFFOBJ.setManualBrushColor(this.value, '');"
+                    style="width: 24px; height: 22px; padding: 0; border: 1px solid #94a3b8; border-radius: 3px; cursor: pointer;">
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 4px;">
+                <input type="text" id="manualColorLabel" class="form-control form-control-sm"
+                    placeholder="Optional label (e.g. Red cluster)"
+                    style="font-size: 10.5px; height: 24px; padding: 2px 6px;"
+                    value="Red">
+            </div>
+
+            <div style="display: flex; flex-wrap: wrap; gap: 4px;">
+                <button type="button" class="btn btn-primary btn-sm"
+                    style="font-size: 10px; padding: 2px 7px; font-weight: 600;"
+                    onclick="GFFOBJ.applyManualColorToSelected();"
+                    title="Paint currently selected points with active color and record stage">
+                    <i class="fa fa-fill-drip"></i> Paint Selected
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm"
+                    style="font-size: 10px; padding: 2px 6px;"
+                    onclick="GFFOBJ.clearManualColorOnSelected();"
+                    title="Restore default target color on selected points">
+                    Clear Sel
+                </button>
+                <button type="button" class="btn btn-outline-danger btn-sm"
+                    style="font-size: 10px; padding: 2px 6px;"
+                    onclick="GFFOBJ.resetAllManualColors();"
+                    title="Reset all points to default target color (preserves prior stages in history)">
+                    Reset All
+                </button>
+                <div class="btn-group btn-group-sm" style="margin-left: auto;">
+                    <button type="button" id="btnManualUndo" class="btn btn-outline-dark btn-sm"
+                        style="font-size: 10px; padding: 2px 6px;"
+                        onclick="GFFOBJ.stepManualColorStage(-1);"
+                        title="Previous saved stage (restores colors &amp; selection)">
+                        <i class="fa fa-undo"></i>
+                    </button>
+                    <button type="button" id="btnManualRedo" class="btn btn-outline-dark btn-sm"
+                        style="font-size: 10px; padding: 2px 6px;"
+                        onclick="GFFOBJ.stepManualColorStage(1);"
+                        title="Next saved stage (restores colors &amp; selection)">
+                        <i class="fa fa-redo"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div id="manualColorLegend" class="mcp-legend"></div>
+
+            <div style="font-size: 10px; font-weight: 700; color: #1e293b; border-top: 1px solid #e2e8f0; padding-top: 5px; display: flex; justify-content: space-between; align-items: center;">
+                <span>Saved Stages</span>
+                <span style="font-weight: 400; color: #64748b;">Click a stage to restore colors &amp; selection</span>
+            </div>
+            <div id="manualColorStagesList" class="mcp-stages-list"></div>
         </div>
     </div>
     

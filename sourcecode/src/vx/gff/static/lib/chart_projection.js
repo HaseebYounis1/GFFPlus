@@ -104,6 +104,8 @@ function plotProjection(projectioncolorf, idview, selfgff, argms) {
     this.selectedB = [];
     this.showFidelityHalo = !!selfgff.showFidelityHalo;
     this.colorByFidelity = !!selfgff.colorByFidelity;
+    this.manualPointColors = (selfgff.manualPointColors && typeof selfgff.manualPointColors === "object")
+        ? selfgff.manualPointColors : {};
     this.transform = d3.zoomIdentity;
 
     // 5 crisp, solid, colorblind-safe & high-contrast Fidelity bands (low -> high)
@@ -130,6 +132,10 @@ function plotProjection(projectioncolorf, idview, selfgff, argms) {
         if (self.colorByFidelity) {
             var fid = d.fidelity !== undefined ? parseFloat(d.fidelity) : 1.0;
             return fidelityColor(fid);
+        }
+        var manualEntry = self.manualPointColors && self.manualPointColors[String(d.id)];
+        if (manualEntry && manualEntry.color) {
+            return manualEntry.color;
         }
         return targetColor(d.t);
     }
@@ -357,11 +363,17 @@ function plotProjection(projectioncolorf, idview, selfgff, argms) {
         .on("mouseover", function (d) {
             var fidText = d.fidelity !== undefined ? (" | Fidelity: " + Math.round(parseFloat(d.fidelity) * 100) + "%") : "";
             var tLabel = targetNames[d.t] !== undefined ? (" | Class: " + targetNames[d.t]) : "";
+            var manualEntry = self.manualPointColors && self.manualPointColors[String(d.id)];
+            var manualHtml = "";
+            if (manualEntry && manualEntry.color) {
+                var mLabel = manualEntry.label ? selfgff.escapeHTML(manualEntry.label) : selfgff.escapeHTML(manualEntry.color);
+                manualHtml = " | Paint: <span style='display:inline-block;width:8px;height:8px;border-radius:50%;background:" + selfgff.escapeHTML(manualEntry.color) + ";border:1px solid #fff;vertical-align:middle;'></span> " + mLabel;
+            }
             var fileEntry = selfgff.getPointFile ? selfgff.getPointFile(d.id) : null;
             var labelText = fileEntry
                 ? ("File: " + selfgff.escapeHTML(fileEntry.name) + " (ID: " + d.id + ")")
                 : ("ID: " + selfgff.escapeHTML(selfgff.getInstanceLabel(d.id)));
-            var tipHtml = "<div>" + labelText + selfgff.escapeHTML(tLabel + fidText) + "</div>";
+            var tipHtml = "<div>" + labelText + selfgff.escapeHTML(tLabel + fidText) + manualHtml + "</div>";
             if (fileEntry && fileEntry.isImage && fileEntry.url) {
                 tipHtml += "<img src='" + fileEntry.url + "' style='max-width:120px; max-height:90px; margin-top:4px; display:block; border:1px solid #fff;'>";
             }
@@ -375,6 +387,24 @@ function plotProjection(projectioncolorf, idview, selfgff, argms) {
             selfgff.hideToolpiltex();
         })
         .on("click", function (d) {
+            if (d3.event && (d3.event.ctrlKey || d3.event.metaKey)) {
+                var idx = self.selected.indexOf(d.id);
+                if (idx >= 0) {
+                    self.selected.splice(idx, 1);
+                } else {
+                    self.selected.push(d.id);
+                }
+                self.selectedB = [];
+                self.highlight(idview, self.selected, self.selectedB);
+                gelem(argms["infright"]).innerHTML = self.selected.length > 0
+                    ? (" / SELECTED A: " + self.selected.length)
+                    : " / SELECTED: 0";
+                if (selfgff.onInstanceSelectionChanged) {
+                    selfgff.onInstanceSelectionChanged(self.selected, self.selectedB);
+                }
+                d3.event.stopPropagation();
+                return;
+            }
             if (self.focusPoint) {
                 self.focusPoint(d.id);
             }
@@ -526,6 +556,33 @@ function plotProjection(projectioncolorf, idview, selfgff, argms) {
         self.updatecolors();
         renderFidelityLegendBar();
         return self.colorByFidelity;
+    };
+
+    this.setManualPointColors = function (colorMap) {
+        self.manualPointColors = (colorMap && typeof colorMap === "object") ? colorMap : {};
+        self.updatecolors();
+    };
+
+    this.selectAndHighlightPoints = function (ids) {
+        var wanted = new Set((ids || []).map(function (x) { return String(x); }));
+        var matched = [];
+        for (var i = 0; i < data.length; ++i) {
+            if (wanted.has(String(data[i].id))) {
+                matched.push(data[i].id);
+            }
+        }
+        self.selected = matched;
+        self.selectedB = [];
+        self.highlight(idview, self.selected, self.selectedB);
+        if (gelem(argms["infright"])) {
+            gelem(argms["infright"]).innerHTML = matched.length > 0
+                ? (" / SELECTED A: " + matched.length)
+                : " / SELECTED: 0";
+        }
+        if (selfgff.updateManualPaintSelectionCount) {
+            selfgff.updateManualPaintSelectionCount();
+        }
+        return matched;
     };
 
     this.updatecolors = function () {

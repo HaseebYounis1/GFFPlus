@@ -287,6 +287,24 @@ class TestStaticUIAndDOMIntegrity(unittest.TestCase):
             self.assertTrue(out_csv2.is_file())
             self.assertTrue((td_path / "out_csv" / "custom_csv_media.zip").is_file())
 
+    def test_budget_toggle_and_manual_coloring_ui_present(self):
+        """Verify Budget On/Off controls and Manual Point Coloring panel + JS handlers exist."""
+        for dom_id in ("btnToggleBudget", "btnManualPaintPanel", "manualColorPanel", "manualColorStagesList"):
+            self.assertIn(f'id="{dom_id}"', self.index_active, f"Missing DOM element #{dom_id}")
+        for fn_name in (
+            "toggleDatasetBudget",
+            "updateBudgetButtonUI",
+            "toggleManualColorPanel",
+            "applyManualColorToSelected",
+            "goToManualColorStage",
+            "saveManualColorState",
+            "loadManualColorState",
+        ):
+            self.assertIn(fn_name, self.libdata_js, f"Missing method {fn_name} in libdata.js")
+        proj_js = (STATIC_LIB / "chart_projection.js").read_text(encoding="utf-8", errors="ignore")
+        for proj_fn in ("manualPointColors", "setManualPointColors", "selectAndHighlightPoints"):
+            self.assertIn(proj_fn, proj_js, f"Missing {proj_fn} in chart_projection.js")
+
 
 class TestLiveServerEndToEnd(AsyncHTTPTestCase):
     def setUp(self):
@@ -684,6 +702,159 @@ class TestLiveServerEndToEnd(AsyncHTTPTestCase):
             r_sil = self._post_query({"type": 13, "file": ds_id, "statusval": f"sil-{target_col}"})
             self.assertEqual(r_sil.code, 200)
             self.assertIsInstance(json.loads(r_sil.body.decode("utf-8")), (int, float))
+
+    def test_budget_toggle_and_manual_color_stages_end_to_end(self):
+        """Budget ON/OFF toggle re-ingests original.csv and manual color stages persist per dataset."""
+        import pandas as pd
+
+        xsrf = self._login()
+        csv_lines = ["f1,f2,f3,f4,class"]
+        for i in range(200):
+            c = i % 2
+            base = 10.0 if c == 0 else -10.0
+            csv_lines.append(
+                f"{base + i * 0.05:.3f},{base * 0.5 - i * 0.02:.3f},{c * 4.0 + i * 0.01:.3f},{i * 0.1:.3f},{c}"
+            )
+        r_up = self.fetch(
+            "/upload",
+            method="POST",
+            body=("\n".join(csv_lines) + "\n").encode("utf-8"),
+            headers={
+                "Cookie": self._cookie_header(),
+                "Content-Type": "application/octet-stream",
+                "X-Filename": "budget_color_test.csv",
+                "X-Xsrftoken": xsrf,
+            },
+        )
+        self.assertEqual(r_up.code, 200, f"/upload failed: {r_up.body}")
+        ds_id = json.loads(r_up.body.decode("utf-8"))["file"]
+        ds_dir = Path(Settings.DATA_PATH) / ds_id
+
+        # 1. Enable budget with custom 50 rows
+        r_on = self._post_query({"type": 30, "file": ds_id, "use_budget": True, "budget": "50"})
+        self.assertEqual(r_on.code, 200, f"Budget ON failed: {r_on.body}")
+        on_data = json.loads(r_on.body.decode("utf-8"))
+        self.assertEqual(on_data["status"], "ok")
+        self.assertTrue(on_data["sampling"]["budget_enabled"])
+        self.assertEqual(on_data["sampling"]["method"], "reservoir_submodular")
+        self.assertEqual(on_data["sampling"]["original_rows"], 200)
+        self.assertEqual(on_data["sampling"]["selected_rows"], 50)
+        self.assertEqual(len(pd.read_csv(ds_dir / "working.csv")), 50)
+
+        # 2. Disable budget (show all 200 rows)
+        r_off = self._post_query({"type": 30, "file": ds_id, "use_budget": False, "budget": ""})
+        self.assertEqual(r_off.code, 200, f"Budget OFF failed: {r_off.body}")
+        off_data = json.loads(r_off.body.decode("utf-8"))
+        self.assertEqual(off_data["status"], "ok")
+        self.assertFalse(off_data["sampling"]["budget_enabled"])
+        self.assertEqual(off_data["sampling"]["method"], "full")
+        self.assertEqual(off_data["sampling"]["selected_rows"], 200)
+        self.assertEqual(len(pd.read_csv(ds_dir / "working.csv")), 200)
+
+        # Run projection after disabling budget -> verify all 200 points projected
+        r_pr = self._post_query({
+            "type": 1,
+            "file": ds_id,
+            "threshold": 0.78,
+            "target": 4,
+            "intarget": False,
+            "proximity": "Cosine",
+            "instanceproximity": "Euclidean",
+            "submodular_size": "",
+            "relevance": "Pearson",
+            "algorithm": "mst",
+            "layout": "fo",
+            "projection": "pca",
+            "isfeature": 0,
+            "featureselected": [0, 1, 2, 3],
+            "ranking": [],
+            "idinstanceslabels": -1,
+            "statusval": "proj-full",
+        })
+        self.assertEqual(r_pr.code, 200)
+        import time
+        deadline = time.time() + 15.0
+        points = []
+        while time.time() < deadline:
+            r_chk = self._post_query({
+                "type": 24,
+                "file": ds_id,
+                "data": {"collect": "instances", "query": [["layoutinstance"], ["sampling"]]},
+            })
+            self.assertEqual(r_chk.code, 200)
+            payload = json.loads(r_chk.body.decode("utf-8"))
+            if payload.get("statusopt") == 0:
+                resp_map = {item["query"][0]: item["response"] for item in payload.get("response", [])}
+                points = resp_map["layoutinstance"].get("points", [])
+                self.assertEqual(resp_map["sampling"].get("budget_enabled"), False)
+                break
+            time.sleep(0.05)
+        self.assertEqual(len(points), 200)
+
+        # 3. Save multi-stage manual coloring and reload
+        stages_payload = {
+            "active_stage": 2,
+            "stages": [
+                {
+                    "index": 0,
+                    "name": "Initial (Default Target Colors)",
+                    "action": "init",
+                    "color": "",
+                    "label": "",
+                    "timestamp": "",
+                    "selected_ids": [],
+                    "point_colors": {},
+                },
+                {
+                    "index": 1,
+                    "name": "Red (3 pts)",
+                    "action": "paint",
+                    "color": "#dc2626",
+                    "label": "Red",
+                    "timestamp": "12:00:01",
+                    "selected_ids": [0, 1, 2],
+                    "point_colors": {
+                        "0": {"color": "#dc2626", "label": "Red"},
+                        "1": {"color": "#dc2626", "label": "Red"},
+                        "2": {"color": "#dc2626", "label": "Red"},
+                    },
+                },
+                {
+                    "index": 2,
+                    "name": "Blue (2 pts)",
+                    "action": "paint",
+                    "color": "#0072b2",
+                    "label": "Blue",
+                    "timestamp": "12:00:05",
+                    "selected_ids": [3, 4],
+                    "point_colors": {
+                        "0": {"color": "#dc2626", "label": "Red"},
+                        "1": {"color": "#dc2626", "label": "Red"},
+                        "2": {"color": "#dc2626", "label": "Red"},
+                        "3": {"color": "#0072b2", "label": "Blue"},
+                        "4": {"color": "#0072b2", "label": "Blue"},
+                    },
+                },
+            ],
+        }
+        r_save = self._post_query({"type": 31, "file": ds_id, "data": stages_payload})
+        self.assertEqual(r_save.code, 200, f"saveManualColors failed: {r_save.body}")
+        save_res = json.loads(r_save.body.decode("utf-8"))
+        self.assertEqual(save_res["status"], "ok")
+        self.assertEqual(save_res["active_stage"], 2)
+        self.assertEqual(save_res["stage_count"], 3)
+        self.assertTrue((ds_dir / "manual_colors.json").is_file())
+
+        r_load = self._post_query({"type": 32, "file": ds_id})
+        self.assertEqual(r_load.code, 200, f"loadManualColors failed: {r_load.body}")
+        loaded = json.loads(r_load.body.decode("utf-8"))
+        self.assertEqual(loaded["status"], "ok")
+        self.assertEqual(loaded["active_stage"], 2)
+        self.assertEqual(len(loaded["stages"]), 3)
+        self.assertEqual(loaded["stages"][1]["selected_ids"], [0, 1, 2])
+        self.assertEqual(loaded["stages"][2]["selected_ids"], [3, 4])
+        self.assertEqual(loaded["stages"][2]["point_colors"]["0"]["color"], "#DC2626")
+        self.assertEqual(loaded["stages"][2]["point_colors"]["3"]["color"], "#0072B2")
 
 
 if __name__ == "__main__":
